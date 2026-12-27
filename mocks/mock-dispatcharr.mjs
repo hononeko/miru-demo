@@ -448,11 +448,8 @@ export function startDispatcharrMock(overrides = {}) {
 if (import.meta.main) {
 	const autoSimulate = !process.argv.includes('--no-auto') && DEFAULTS.autoSimulate;
 	const instance = startDispatcharrMock({ autoSimulate });
-	const { host, port, username, password, apiKey } = instance.config;
-	console.log(`[dispatcharr] Listening on http://${host}:${port}`);
-	console.log(
-		`[dispatcharr] API Key: ${apiKey}  |  JWT login: username=${username} password=${password}`
-	);
+	const { host, port, username } = instance.config;
+	console.log(`[dispatcharr] Listening on http://${host}:${port} (mock user: ${username})`);
 	console.log(`[dispatcharr] Control API: GET http://${host}:${port}/__mock/status`);
 
 	const shutdown = () => {

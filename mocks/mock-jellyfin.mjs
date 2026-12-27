@@ -781,9 +781,9 @@ export function startJellyfinMock(overrides = {}) {
 if (import.meta.main) {
 	const autoSimulate = !process.argv.includes('--no-auto') && DEFAULTS.autoSimulate;
 	const instance = startJellyfinMock({ autoSimulate });
-	const { host, port, apiKey, serverName } = instance.config;
+	const { host, port, serverName } = instance.config;
 	console.log(`[jellyfin]    http://${host}:${port}  ("${serverName}", auto=${autoSimulate})`);
-	console.log(`              API Key: "${apiKey}"  |  Control API: http://${host}:${port}/__mock/status`);
+	console.log(`              Control API: http://${host}:${port}/__mock/status`);
 
 	const shutdown = () => {
 		instance.stop();

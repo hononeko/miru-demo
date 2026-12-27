@@ -6,5 +6,15 @@
     ":semanticCommitTypeAll(chore)",
     "mergeConfidence:all-badges"
   ],
-  "reviewersFromCodeOwners": true
+  "reviewersFromCodeOwners": true,
+  "packageRules": [
+    {
+      "description": "Pin and automerge official Miru base image updates once seeding and smoke tests pass",
+      "matchPackageNames": ["ghcr.io/hononeko/miru"],
+      "pinDigests": true,
+      "automerge": true,
+      "automergeType": "pr",
+      "ignoreTests": false
+    }
+  ]
 }

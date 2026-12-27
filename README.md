@@ -31,7 +31,7 @@ KEDA HTTP Add-On Interceptor (scales miru-demo Deployment 0 -> 1 -> 3)
   - **Hi-Res Navidrome** (`:4533`) — 10 artists, 13 albums, 42 tracks with MusicBrainz IDs, native JWT + OpenSubsonic API, live `/api/events` SSE, FLAC Direct Play + Opus transcode live streams.
   - **Live TV Dispatcharr** (`:9191`) — 8 Live TV channels (1080p/4K, multi-client shared `ESPN HD`, periodic buffering pulse, channel zapping, and an EPG-less channel).
 - **Thin Derived Demo Image (`Dockerfile.demo` + `overlay/`):**
-  - Built directly `FROM ghcr.io/hononeko/miru:latest` (~2s build) — identical Distroless base, JRE, native Rust image library, and unmodified `miru-all.jar`.
+  - Built directly `FROM ghcr.io/hononeko/miru:<pinned-release>` (~2s build, kept current via Renovate) — identical Distroless base, JRE, native Rust image library, and unmodified `miru-all.jar`.
   - Patches `/opt/miru/static/index.html` (+ `.gz`/`.br`) to inject `/demo-overlay.css` and `/demo-overlay.js` (using Miru's own palette CSS custom properties and preserving Miru's startup SHA-256 CSP hashes and Service Worker manifest).
 - **Fail-Closed Read-Only Edge Proxy (`proxy/server.mjs`):**
   - Rejects every non-safe HTTP method (`POST`/`PUT`/`PATCH`/`DELETE`/custom) with RFC 7807 `403 Forbidden` and an 8 KiB engine body cap before any bytes ever touch Miru.
@@ -40,7 +40,7 @@ KEDA HTTP Add-On Interceptor (scales miru-demo Deployment 0 -> 1 -> 3)
   - Enforces per-IP fixed-window request rate limiting (`429` + `Retry-After`) and per-IP/global concurrent SSE connection limits on `/api/v1/streams/events` so visitors cannot pin KEDA from scaling back to zero.
   - Handles `GET`/`PUT /api/v1/auth/me/preferences` locally via a per-visitor `HttpOnly`/`SameSite=Lax` cookie (`miru_demo_prefs`) so visitors can try all 8 palettes, Light/Dark modes, and timezones across reloads.
 - **Weekly Automated Re-Seeding (`.github/workflows/ci.yml`):**
-  - Every push to `main` and every Sunday at `03:00 UTC`, CI seeds a fresh multi-year golden `miru.db` against `ghcr.io/hononeko/miru:latest`, disables webhooks/guardrails/scheduled jobs (preserving audit & delivery history), compacts WAL-free, smoke-tests behind `proxy/server.mjs`, and publishes multi-arch (`amd64` + `arm64`) `ghcr.io/hononeko/miru-demo` and `ghcr.io/hononeko/miru-demo-mocks` (with baked `/app/seed-data/miru.db`).
+  - Every push to `main` (including Renovate bumps of `ARG MIRU_IMAGE` in `Dockerfile.demo`) and every Sunday at `03:00 UTC`, CI seeds a fresh multi-year golden `miru.db` against the pinned Miru release, disables webhooks/guardrails/scheduled jobs (preserving audit & delivery history), compacts WAL-free, smoke-tests behind `proxy/server.mjs`, and publishes multi-arch (`amd64` + `arm64`) `ghcr.io/hononeko/miru-demo` and `ghcr.io/hononeko/miru-demo-mocks` (with baked `/app/seed-data/miru.db`).
 
 ---
 

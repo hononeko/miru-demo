@@ -483,7 +483,9 @@ describe('demo read-only edge proxy', () => {
 			analyticsConfig: buildDemoAnalyticsConfig({
 				scriptSrc: '/_a/s.js',
 				websiteId: '11111111-2222-3333-4444-555555555555',
-				domains: 'demo.miru.hononeko.app'
+				hostUrl: 'https://demo.miru.hononeko.app',
+				domains: 'demo.miru.hononeko.app',
+				fetchCredentials: 'same-origin'
 			}),
 			fetchImpl: async (targetUrl) => {
 				const isApi = targetUrl.includes('/api/');
@@ -517,8 +519,21 @@ describe('demo read-only edge proxy', () => {
 			scriptSrc: '/_a/s.js',
 			attrs: {
 				'data-website-id': '11111111-2222-3333-4444-555555555555',
-				'data-domains': 'demo.miru.hononeko.app'
+				'data-host-url': 'https://demo.miru.hononeko.app',
+				'data-domains': 'demo.miru.hononeko.app',
+				'data-fetch-credentials': 'same-origin'
 			}
+		});
+
+		expect(
+			buildDemoAnalyticsConfig({
+				scriptSrc: '/_a/s.js',
+				websiteId: 'abc',
+				fetchCredentials: 'invalid-mode'
+			})
+		).toEqual({
+			scriptSrc: '/_a/s.js',
+			attrs: { 'data-website-id': 'abc' }
 		});
 
 		expect(

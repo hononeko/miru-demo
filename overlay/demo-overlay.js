@@ -8,6 +8,7 @@
 		'data-website-id': true,
 		'data-host-url': true,
 		'data-domains': true,
+		'data-fetch-credentials': true,
 		'data-tag': true,
 		'data-do-not-track': true,
 		'data-exclude-search': true,

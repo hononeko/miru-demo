@@ -45,7 +45,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.3.11"
+          bun-version: "1.5.0"
 
       - name: Run proxy and overlay unit tests
         run: bun test proxy/server.test.mjs
@@ -76,7 +76,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.3.11"
+          bun-version: "1.5.0"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -90,7 +90,6 @@ jobs:
           set -euo pipefail
           WORK="$RUNNER_TEMP/miru-demo-seed"
           mkdir -p "$WORK/seed" "$WORK/runtime"
-          chmod 0777 "$WORK/seed" "$WORK/runtime"
 
           cleanup() {
             docker rm -f miru-ci-seed miru-ci-smoke >/dev/null 2>&1 || true
@@ -108,6 +107,10 @@ jobs:
             curl -fsS http://127.0.0.1:19000/healthz >/dev/null 2>&1 && break
             sleep 0.25
           done
+          if ! curl -fsS http://127.0.0.1:19000/healthz >/dev/null; then
+            cat "$WORK/mocks.log" || true
+            exit 1
+          fi
 
           MIRU_ENV=(
             -e MIRU_HOST=127.0.0.1
@@ -131,8 +134,9 @@ jobs:
             -e MEDIA_SERVER_DISPATCHARR_TYPE=dispatcharr -e "MEDIA_SERVER_DISPATCHARR_NAME=Live TV Dispatcharr" -e MEDIA_SERVER_DISPATCHARR_SLUG=livetv-dispatcharr -e MEDIA_SERVER_DISPATCHARR_URL=http://127.0.0.1:9191 -e MEDIA_SERVER_DISPATCHARR_TOKEN=mock-dispatcharr-apikey
           )
 
-          # 1. Seed golden DB
+          # 1. Seed golden DB (match host UID/GID so bun can augment & finalize SQLite cleanly)
           docker run -d --name miru-ci-seed --network host \
+            --user "$(id -u):$(id -g)" \
             -v "$WORK/seed:/data" \
             "${MIRU_ENV[@]}" -e MIN_PLAY_DURATION_SECONDS=30 \
             "$MIRU_BASE_IMAGE"
@@ -140,6 +144,10 @@ jobs:
             curl -fsS http://127.0.0.1:18080/readyz >/dev/null 2>&1 && break
             sleep 0.5
           done
+          if ! curl -fsS http://127.0.0.1:18080/readyz >/dev/null; then
+            docker logs miru-ci-seed || true
+            exit 1
+          fi
 
           bun seed/seed-demo.mjs --miru-url=http://127.0.0.1:18080 --db-path="$WORK/seed/miru.db"
           docker stop miru-ci-seed && docker rm miru-ci-seed
@@ -151,9 +159,9 @@ jobs:
           # 3. Smoke-test ephemeral copy + unmodified Miru + read-only Demo Edge Proxy
           DEMO_SEED_DB_PATH="$WORK/seed/miru.db" DEMO_RUNTIME_DB_PATH="$WORK/runtime/miru.db" \
             bun seed/init-runtime-db.mjs
-          chmod 0666 "$WORK/runtime/miru.db"
 
           docker run -d --name miru-ci-smoke --network host \
+            --user "$(id -u):$(id -g)" \
             -v "$WORK/runtime:/data" \
             "${MIRU_ENV[@]}" -e MIN_PLAY_DURATION_SECONDS=2147483647 \
             "$MIRU_BASE_IMAGE"
@@ -161,6 +169,10 @@ jobs:
             curl -fsS http://127.0.0.1:18080/readyz >/dev/null 2>&1 && break
             sleep 0.5
           done
+          if ! curl -fsS http://127.0.0.1:18080/readyz >/dev/null; then
+            docker logs miru-ci-smoke || true
+            exit 1
+          fi
 
           DEMO_PROXY_BIND_HOST=127.0.0.1 DEMO_PROXY_PORT=18081 DEMO_UPSTREAM_URL=http://127.0.0.1:18080 \
             bun proxy/server.mjs >"$WORK/proxy.log" 2>&1 &
@@ -169,6 +181,10 @@ jobs:
             curl -fsS http://127.0.0.1:18081/proxy-healthz >/dev/null 2>&1 && break
             sleep 0.25
           done
+          if ! curl -fsS http://127.0.0.1:18081/proxy-healthz >/dev/null; then
+            cat "$WORK/proxy.log" || true
+            exit 1
+          fi
 
           sleep 3
           curl -fsS http://127.0.0.1:18081/api/v1/streams | grep -q '"streams"'

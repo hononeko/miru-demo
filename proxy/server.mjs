@@ -146,11 +146,14 @@ function isSafeScriptOrHostUrl(value) {
 	}
 }
 
+const ALLOWED_ANALYTICS_FETCH_CREDENTIALS = new Set(['omit', 'same-origin', 'include']);
+
 export function buildDemoAnalyticsConfig({
 	scriptSrc = process.env.DEMO_ANALYTICS_SCRIPT_SRC ?? '',
 	websiteId = process.env.DEMO_ANALYTICS_WEBSITE_ID ?? '',
 	hostUrl = process.env.DEMO_ANALYTICS_HOST_URL ?? '',
-	domains = process.env.DEMO_ANALYTICS_DOMAINS ?? ''
+	domains = process.env.DEMO_ANALYTICS_DOMAINS ?? '',
+	fetchCredentials = process.env.DEMO_ANALYTICS_FETCH_CREDENTIALS ?? ''
 } = {}) {
 	const trimmedSrc = String(scriptSrc ?? '').trim();
 	const trimmedId = String(websiteId ?? '').trim();
@@ -166,6 +169,10 @@ export function buildDemoAnalyticsConfig({
 	const trimmedDomains = String(domains ?? '').trim();
 	if (trimmedDomains && trimmedDomains.length <= 256 && !/["'<>]/.test(trimmedDomains)) {
 		attrs['data-domains'] = trimmedDomains;
+	}
+	const trimmedCredentials = String(fetchCredentials ?? '').trim().toLowerCase();
+	if (trimmedCredentials && ALLOWED_ANALYTICS_FETCH_CREDENTIALS.has(trimmedCredentials)) {
+		attrs['data-fetch-credentials'] = trimmedCredentials;
 	}
 	return { scriptSrc: trimmedSrc, attrs };
 }

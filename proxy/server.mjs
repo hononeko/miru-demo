@@ -63,7 +63,112 @@ const BLOCKED_SAFE_PREFIXES = [
 const BACKUP_PREFIX = ['api', 'v1', 'admin', 'backups'];
 const PREFS_SEGMENTS = ['api', 'v1', 'auth', 'me', 'preferences'];
 const SSE_SEGMENTS = ['api', 'v1', 'streams', 'events'];
+const ANALYTICS_CONFIG_SEGMENTS = ['demo-analytics-config.json'];
 const HEALTH_SEGMENTS = new Set(['healthz', 'readyz', 'proxy-healthz']);
+
+export function parseCspOrigins(raw) {
+	if (!raw || typeof raw !== 'string') return [];
+	const seen = new Set();
+	const origins = [];
+	for (const token of raw.split(/[\s,]+/)) {
+		const trimmed = token.trim();
+		if (!trimmed) continue;
+		try {
+			const parsed = new URL(trimmed);
+			if (
+				parsed.protocol !== 'https:' ||
+				parsed.pathname !== '/' ||
+				parsed.search ||
+				parsed.hash ||
+				parsed.username ||
+				parsed.password
+			) {
+				continue;
+			}
+			const origin = parsed.origin;
+			if (!seen.has(origin)) {
+				seen.add(origin);
+				origins.push(origin);
+			}
+		} catch {
+			// Ignore malformed or non-HTTPS origin tokens (never allow unsafe-* or wildcards)
+		}
+	}
+	return origins;
+}
+
+export function extendWebContentSecurityPolicy(
+	csp,
+	{ extraScriptSrc = [], extraConnectSrc = [] } = {}
+) {
+	if (!csp || typeof csp !== 'string') return csp;
+	if (extraScriptSrc.length === 0 && extraConnectSrc.length === 0) return csp;
+
+	return csp
+		.split(';')
+		.map((rawDirective) => {
+			const directive = rawDirective.trim();
+			if (!directive) return '';
+			const tokens = directive.split(/\s+/);
+			const name = tokens[0].toLowerCase();
+			const additions =
+				name === 'script-src'
+					? extraScriptSrc
+					: name === 'connect-src'
+						? extraConnectSrc
+						: null;
+			if (!additions || additions.length === 0) return directive;
+			const existing = new Set(tokens.slice(1));
+			for (const origin of additions) {
+				if (!existing.has(origin)) {
+					tokens.push(origin);
+					existing.add(origin);
+				}
+			}
+			return tokens.join(' ');
+		})
+		.filter(Boolean)
+		.join('; ');
+}
+
+function isSafeScriptOrHostUrl(value) {
+	if (typeof value !== 'string') return false;
+	const trimmed = value.trim();
+	if (!trimmed || /[\s"'<>]/.test(trimmed)) return false;
+	if (trimmed.startsWith('/')) {
+		return !trimmed.startsWith('//');
+	}
+	try {
+		const parsed = new URL(trimmed);
+		return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+	} catch {
+		return false;
+	}
+}
+
+export function buildDemoAnalyticsConfig({
+	scriptSrc = process.env.DEMO_ANALYTICS_SCRIPT_SRC ?? '',
+	websiteId = process.env.DEMO_ANALYTICS_WEBSITE_ID ?? '',
+	hostUrl = process.env.DEMO_ANALYTICS_HOST_URL ?? '',
+	domains = process.env.DEMO_ANALYTICS_DOMAINS ?? ''
+} = {}) {
+	const trimmedSrc = String(scriptSrc ?? '').trim();
+	const trimmedId = String(websiteId ?? '').trim();
+	if (!trimmedSrc || !trimmedId) return null;
+	if (!isSafeScriptOrHostUrl(trimmedSrc)) return null;
+	if (trimmedId.length > 128 || /[\s"'<>]/.test(trimmedId)) return null;
+
+	const attrs = { 'data-website-id': trimmedId };
+	const trimmedHost = String(hostUrl ?? '').trim();
+	if (trimmedHost && isSafeScriptOrHostUrl(trimmedHost)) {
+		attrs['data-host-url'] = trimmedHost;
+	}
+	const trimmedDomains = String(domains ?? '').trim();
+	if (trimmedDomains && trimmedDomains.length <= 256 && !/["'<>]/.test(trimmedDomains)) {
+		attrs['data-domains'] = trimmedDomains;
+	}
+	return { scriptSrc: trimmedSrc, attrs };
+}
 
 const HOP_BY_HOP_HEADERS = new Set([
 	'connection',
@@ -476,11 +581,15 @@ function buildUpstreamHeaders(req, url) {
 	return headers;
 }
 
-function buildDownstreamHeaders(upstreamHeaders) {
+function buildDownstreamHeaders(upstreamHeaders, cspOptions) {
 	const headers = new Headers();
 	for (const [key, value] of upstreamHeaders.entries()) {
 		const lower = key.toLowerCase();
 		if (HOP_BY_HOP_HEADERS.has(lower)) continue;
+		if (lower === 'content-security-policy' && cspOptions) {
+			headers.append(key, extendWebContentSecurityPolicy(value, cspOptions));
+			continue;
+		}
 		headers.append(key, value);
 	}
 	return headers;
@@ -531,6 +640,10 @@ export function classifyDemoRequest(method, rawPathname) {
 		return { action: 'local-prefs-get', segments };
 	}
 
+	if ((upperMethod === 'GET' || upperMethod === 'HEAD') && segmentsEqual(segments, ANALYTICS_CONFIG_SEGMENTS)) {
+		return { action: 'local-analytics-config', segments };
+	}
+
 	return {
 		action: 'allow',
 		isSse: upperMethod === 'GET' && segmentsEqual(segments, SSE_SEGMENTS),
@@ -543,6 +656,9 @@ export function createDemoProxyHandler({
 	upstreamUrl,
 	fetchImpl = fetch,
 	trustProxyHeaders = true,
+	cspExtraScriptSrc = parseCspOrigins(process.env.DEMO_CSP_EXTRA_SCRIPT_SRC ?? ''),
+	cspExtraConnectSrc = parseCspOrigins(process.env.DEMO_CSP_EXTRA_CONNECT_SRC ?? ''),
+	analyticsConfig = buildDemoAnalyticsConfig(),
 	rateLimiter = new FixedWindowRateLimiter({
 		maxRequests: Number(process.env.DEMO_RATE_LIMIT_MAX_REQUESTS ?? 240),
 		windowMs: Number(process.env.DEMO_RATE_LIMIT_WINDOW_MS ?? 60_000)
@@ -553,6 +669,11 @@ export function createDemoProxyHandler({
 	})
 }) {
 	const normalizedUpstream = upstreamUrl.replace(/\/+$/, '');
+	const cspOptions =
+		cspExtraScriptSrc.length > 0 || cspExtraConnectSrc.length > 0
+			? { extraScriptSrc: cspExtraScriptSrc, extraConnectSrc: cspExtraConnectSrc }
+			: null;
+	const analyticsConfigJson = JSON.stringify(analyticsConfig ?? {});
 
 	return async function handleRequest(req, server) {
 		const url = new URL(req.url);
@@ -578,6 +699,17 @@ export function createDemoProxyHandler({
 			}
 		}
 
+		if (decision.action === 'local-analytics-config') {
+			return new Response(req.method === 'HEAD' ? null : analyticsConfigJson, {
+				status: 200,
+				headers: {
+					'Content-Type': 'application/json; charset=utf-8',
+					'Cache-Control': 'public, max-age=300',
+					'X-Content-Type-Options': 'nosniff',
+					'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
+				}
+			});
+		}
 		if (decision.action === 'local-prefs-put') {
 			return handleLocalPreferencesPut(req, url);
 		}
@@ -622,7 +754,7 @@ export function createDemoProxyHandler({
 				signal: req.signal
 			});
 
-			const headers = buildDownstreamHeaders(upstreamRes.headers);
+			const headers = buildDownstreamHeaders(upstreamRes.headers, cspOptions);
 			const body =
 				req.method === 'HEAD'
 					? (sseLease?.release(), null)

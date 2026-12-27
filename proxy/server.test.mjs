@@ -5,6 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { patchIndexHtml, patchStaticBundle } from '../overlay/patch-index.mjs';
 import {
+	buildDemoAnalyticsConfig,
 	canonicalizePathSegments,
 	classifyDemoRequest,
 	createDemoProxyHandler,
@@ -14,8 +15,10 @@ import {
 	DEMO_READ_ONLY_MESSAGE,
 	DEMO_SSE_LIMIT_MESSAGE,
 	DEMO_UPSTREAM_UNAVAILABLE_MESSAGE,
+	extendWebContentSecurityPolicy,
 	FixedWindowRateLimiter,
 	MAX_PROXY_BODY_BYTES,
+	parseCspOrigins,
 	resolveClientIp,
 	SseConnectionTracker
 } from './server.mjs';
@@ -447,6 +450,88 @@ describe('demo read-only edge proxy', () => {
 		expect(body.detail).toBe(DEMO_UPSTREAM_UNAVAILABLE_MESSAGE);
 		expect(body.detail).not.toContain('127.0.0.1');
 		expect(body.detail).not.toContain('18080');
+	});
+
+	it('widens web CSP for configured analytics origins without altering API CSP or allowing unsafe tokens', async () => {
+		expect(
+			parseCspOrigins(
+				"https://static.cloudflareinsights.com, http://insecure.example 'unsafe-inline' * https://static.cloudflareinsights.com https://example.com/path"
+			)
+		).toEqual(['https://static.cloudflareinsights.com']);
+
+		const webCsp =
+			"default-src 'self'; script-src 'self' 'sha256-abc='; connect-src 'self'; frame-ancestors 'none'";
+		const apiCsp = "default-src 'none'; frame-ancestors 'none'";
+
+		const widened = extendWebContentSecurityPolicy(webCsp, {
+			extraScriptSrc: ['https://static.cloudflareinsights.com'],
+			extraConnectSrc: ['https://cloudflareinsights.com']
+		});
+		expect(widened).toContain("script-src 'self' 'sha256-abc=' https://static.cloudflareinsights.com;");
+		expect(widened).toContain("connect-src 'self' https://cloudflareinsights.com;");
+		expect(
+			extendWebContentSecurityPolicy(apiCsp, {
+				extraScriptSrc: ['https://static.cloudflareinsights.com'],
+				extraConnectSrc: ['https://cloudflareinsights.com']
+			})
+		).toBe(apiCsp);
+
+		const analyticsHandler = createDemoProxyHandler({
+			upstreamUrl: 'http://127.0.0.1:18080',
+			cspExtraScriptSrc: ['https://static.cloudflareinsights.com'],
+			cspExtraConnectSrc: ['https://cloudflareinsights.com'],
+			analyticsConfig: buildDemoAnalyticsConfig({
+				scriptSrc: '/_a/s.js',
+				websiteId: '11111111-2222-3333-4444-555555555555',
+				domains: 'demo.miru.hononeko.app'
+			}),
+			fetchImpl: async (targetUrl) => {
+				const isApi = targetUrl.includes('/api/');
+				return new Response(isApi ? '{}' : '<html></html>', {
+					status: 200,
+					headers: {
+						'Content-Type': isApi ? 'application/json' : 'text/html',
+						'Content-Security-Policy': isApi ? apiCsp : webCsp
+					}
+				});
+			}
+		});
+
+		const htmlRes = await analyticsHandler(new Request('http://demo.local/'), null);
+		expect(htmlRes.headers.get('content-security-policy')).toContain(
+			'https://static.cloudflareinsights.com'
+		);
+		expect(htmlRes.headers.get('content-security-policy')).toContain(
+			'https://cloudflareinsights.com'
+		);
+
+		const apiRes = await analyticsHandler(new Request('http://demo.local/api/v1/streams'), null);
+		expect(apiRes.headers.get('content-security-policy')).toBe(apiCsp);
+
+		const cfgRes = await analyticsHandler(
+			new Request('http://demo.local/demo-analytics-config.json'),
+			null
+		);
+		expect(cfgRes.status).toBe(200);
+		expect(await cfgRes.json()).toEqual({
+			scriptSrc: '/_a/s.js',
+			attrs: {
+				'data-website-id': '11111111-2222-3333-4444-555555555555',
+				'data-domains': 'demo.miru.hononeko.app'
+			}
+		});
+
+		expect(
+			buildDemoAnalyticsConfig({ scriptSrc: '//evil.example/s.js', websiteId: 'abc' })
+		).toBeNull();
+		expect(
+			buildDemoAnalyticsConfig({ scriptSrc: 'javascript:alert(1)', websiteId: 'abc' })
+		).toBeNull();
+		expect(buildDemoAnalyticsConfig({ scriptSrc: '/_a/s.js', websiteId: '' })).toBeNull();
+
+		const defaultCfgRes = await fetch(`http://127.0.0.1:${proxy.port}/demo-analytics-config.json`);
+		expect(defaultCfgRes.status).toBe(200);
+		expect(await defaultCfgRes.json()).toEqual({});
 	});
 });
 

@@ -2,7 +2,56 @@
 	'use strict';
 
 	var BANNER_ID = 'miru-demo-banner';
+	var ANALYTICS_SCRIPT_ID = 'miru-demo-analytics';
 	var UPLOAD_TOOLTIP = 'File uploads are disabled in read-only demo mode.';
+	var ALLOWED_ANALYTICS_ATTRS = {
+		'data-website-id': true,
+		'data-host-url': true,
+		'data-domains': true,
+		'data-tag': true,
+		'data-do-not-track': true,
+		'data-exclude-search': true,
+		'data-exclude-hash': true
+	};
+
+	function isSafeAnalyticsSrc(src) {
+		if (typeof src !== 'string' || !src) return false;
+		if (src.charAt(0) === '/') return src.indexOf('//') !== 0;
+		return src.indexOf('https://') === 0;
+	}
+
+	function mountAnalyticsScript() {
+		if (typeof window.fetch !== 'function') return;
+		if (document.getElementById(ANALYTICS_SCRIPT_ID)) return;
+		window
+			.fetch('/demo-analytics-config.json', { credentials: 'same-origin' })
+			.then(function (res) {
+				if (!res || !res.ok) return null;
+				return res.json();
+			})
+			.then(function (cfg) {
+				if (!cfg || !isSafeAnalyticsSrc(cfg.scriptSrc)) return;
+				if (document.getElementById(ANALYTICS_SCRIPT_ID)) return;
+				var script = document.createElement('script');
+				script.id = ANALYTICS_SCRIPT_ID;
+				script.defer = true;
+				script.src = cfg.scriptSrc;
+				if (cfg.attrs && typeof cfg.attrs === 'object') {
+					var keys = Object.keys(cfg.attrs);
+					for (var i = 0; i < keys.length; i++) {
+						var key = keys[i];
+						if (ALLOWED_ANALYTICS_ATTRS[key] && typeof cfg.attrs[key] === 'string' && cfg.attrs[key]) {
+							script.setAttribute(key, cfg.attrs[key]);
+						}
+					}
+				}
+				var parent = document.head || document.body;
+				if (parent) parent.appendChild(script);
+			})
+			.catch(function () {
+				// Analytics is optional and must never disrupt the demo UI.
+			});
+	}
 
 	function createBanner() {
 		var banner = document.createElement('div');
@@ -133,6 +182,7 @@
 
 	function init() {
 		syncOverlay();
+		mountAnalyticsScript();
 		if (typeof MutationObserver === 'function' && document.body) {
 			var observer = new MutationObserver(scheduleSync);
 			observer.observe(document.body, { childList: true, subtree: true });

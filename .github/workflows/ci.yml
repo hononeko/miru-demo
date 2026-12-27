@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       miru_image:
-        description: Base Miru image to build miru-demo FROM and seed against
+        description: Optional base Miru image override (defaults to ARG MIRU_IMAGE in Dockerfile.demo)
         type: string
-        default: "ghcr.io/hononeko/miru:latest"
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +21,6 @@ concurrency:
 permissions: {}
 
 env:
-  MIRU_BASE_IMAGE: ${{ inputs.miru_image || 'ghcr.io/hononeko/miru:latest' }}
   DEMO_ENCRYPTION_KEY: "miru-demo-public-encryption-key-0123456789abcdef"
 
 jobs:
@@ -30,6 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      miru_image: ${{ steps.resolve-miru.outputs.miru_image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -60,6 +61,20 @@ jobs:
           bash -n dev-stack.sh
           docker compose -f docker-compose.yml config --quiet
 
+      - name: Resolve base Miru image
+        id: resolve-miru
+        env:
+          INPUT_MIRU_IMAGE: ${{ inputs.miru_image }}
+        run: |
+          set -euo pipefail
+          IMAGE="${INPUT_MIRU_IMAGE:-$(sed -n 's/^ARG MIRU_IMAGE=//p' Dockerfile.demo | head -n 1)}"
+          if [ -z "$IMAGE" ]; then
+            echo "ERROR: Could not resolve MIRU_IMAGE from workflow input or Dockerfile.demo" >&2
+            exit 1
+          fi
+          echo "Resolved MIRU_BASE_IMAGE=$IMAGE"
+          echo "miru_image=$IMAGE" >> "$GITHUB_OUTPUT"
+
   seed-and-smoke:
     name: Seed Golden DB & Smoke Test
     needs: validate
@@ -67,6 +82,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+    env:
+      MIRU_BASE_IMAGE: ${{ needs.validate.outputs.miru_image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -242,7 +259,7 @@ jobs:
           push: ${{ github.event_name != 'pull_request' && 'true' || 'false' }}
           tags: smoke-miru-demo:${{ matrix.arch }}
           build-args: |
-            MIRU_IMAGE=${{ env.MIRU_BASE_IMAGE }}
+            MIRU_IMAGE=${{ needs.validate.outputs.miru_image }}
           cache-scope: miru-demo-${{ matrix.arch }}
           digest-artifact: miru-demo-digests-${{ matrix.arch }}
 

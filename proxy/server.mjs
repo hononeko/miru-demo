@@ -26,6 +26,8 @@ export const DEMO_RATE_LIMIT_MESSAGE =
 	'Too many requests on this public demo — please slow down and retry shortly.';
 export const DEMO_SSE_LIMIT_MESSAGE =
 	'Too many concurrent live stream connections on this public demo — please close extra tabs and retry.';
+export const DEMO_UPSTREAM_UNAVAILABLE_MESSAGE =
+	'Demo upstream Miru service is temporarily unavailable.';
 
 export const DEMO_PREFS_COOKIE = 'miru_demo_prefs';
 export const MAX_PREFS_BODY_BYTES = 4096;
@@ -283,18 +285,41 @@ function isSecureRequest(req, url) {
 	return url.protocol === 'https:';
 }
 
+function isPrivateOrLoopbackIp(rawIp) {
+	const ip = rawIp.trim().toLowerCase().replace(/^::ffff:/, '');
+	if (!ip) return true;
+	if (ip === '::1' || ip === '::' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:')) {
+		return true;
+	}
+	const parts = ip.split('.');
+	if (parts.length === 4) {
+		const [a, b] = parts.map(Number);
+		if (a === 10 || a === 127 || a === 0) return true;
+		if (a === 169 && b === 254) return true;
+		if (a === 172 && b >= 16 && b <= 31) return true;
+		if (a === 192 && b === 168) return true;
+		if (a === 100 && b >= 64 && b <= 127) return true;
+	}
+	return false;
+}
+
 export function resolveClientIp(req, server, trustProxyHeaders) {
 	if (trustProxyHeaders) {
 		const cfIp = req.headers.get('cf-connecting-ip')?.trim();
 		if (cfIp) return cfIp;
 		const xff = req.headers.get('x-forwarded-for');
 		if (xff) {
-			const last = xff
+			const hops = xff
 				.split(',')
 				.map((s) => s.trim())
-				.filter(Boolean)
-				.pop();
-			if (last) return last;
+				.filter(Boolean);
+			// Walk right-to-left skipping trusted internal/cluster proxy hops (e.g. Envoy -> KEDA)
+			// so a trailing cluster pod IP never collapses all visitors into one rate-limit bucket,
+			// while still ignoring any attacker-prepended leftmost entries.
+			for (let i = hops.length - 1; i >= 0; i--) {
+				if (!isPrivateOrLoopbackIp(hops[i])) return hops[i];
+			}
+			if (hops.length > 0) return hops[hops.length - 1];
 		}
 	}
 	return server?.requestIP?.(req)?.address ?? 'unknown';
@@ -618,11 +643,8 @@ export function createDemoProxyHandler({
 			if (req.signal?.aborted) {
 				return new Response(null, { status: 499 });
 			}
-			return problemResponse(
-				502,
-				'Bad Gateway',
-				`Demo upstream Miru service is unavailable: ${err?.message ?? 'connection failed'}`
-			);
+			console.error(`[demo-proxy] Upstream request failed: ${err?.message ?? 'connection failed'}`);
+			return problemResponse(502, 'Bad Gateway', DEMO_UPSTREAM_UNAVAILABLE_MESSAGE);
 		}
 	};
 }

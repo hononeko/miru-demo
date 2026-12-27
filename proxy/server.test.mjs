@@ -13,8 +13,10 @@ import {
 	DEMO_RATE_LIMIT_MESSAGE,
 	DEMO_READ_ONLY_MESSAGE,
 	DEMO_SSE_LIMIT_MESSAGE,
+	DEMO_UPSTREAM_UNAVAILABLE_MESSAGE,
 	FixedWindowRateLimiter,
 	MAX_PROXY_BODY_BYTES,
+	resolveClientIp,
 	SseConnectionTracker
 } from './server.mjs';
 
@@ -412,6 +414,39 @@ describe('demo read-only edge proxy', () => {
 			sseProxy.stop(true);
 			holdingUpstream.stop(true);
 		}
+	});
+
+	it('resolves client IP skipping trailing private KEDA/Envoy hops and sanitizes 502 error details', async () => {
+		const reqWithCf = new Request('http://demo.local/api/v1/streams', {
+			headers: {
+				'CF-Connecting-IP': '198.51.100.77',
+				'X-Forwarded-For': '198.51.100.77, 10.244.1.15'
+			}
+		});
+		expect(resolveClientIp(reqWithCf, null, true)).toBe('198.51.100.77');
+
+		const reqBehindKeda = new Request('http://demo.local/api/v1/streams', {
+			headers: { 'X-Forwarded-For': '1.1.1.1, 203.0.113.42, 10.244.1.15' }
+		});
+		expect(resolveClientIp(reqBehindKeda, null, true)).toBe('203.0.113.42');
+
+		const reqLocalOnly = new Request('http://demo.local/api/v1/streams', {
+			headers: { 'X-Forwarded-For': '10.10.1.5, 10.244.1.15' }
+		});
+		expect(resolveClientIp(reqLocalOnly, null, true)).toBe('10.244.1.15');
+
+		const failingHandler = createDemoProxyHandler({
+			upstreamUrl: 'http://127.0.0.1:18080',
+			fetchImpl: async () => {
+				throw new Error('connect ECONNREFUSED 127.0.0.1:18080');
+			}
+		});
+		const res = await failingHandler(new Request('http://demo.local/api/v1/streams'), null);
+		expect(res.status).toBe(502);
+		const body = await res.json();
+		expect(body.detail).toBe(DEMO_UPSTREAM_UNAVAILABLE_MESSAGE);
+		expect(body.detail).not.toContain('127.0.0.1');
+		expect(body.detail).not.toContain('18080');
 	});
 });
 

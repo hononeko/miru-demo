@@ -152,7 +152,7 @@ describe('demo read-only edge proxy', () => {
 				method: attack.method,
 				body: attack.body
 			});
-			expect(res.status).toBe(403);
+			expect(res.status).toBe(423);
 			expect(res.headers.get('content-type')).toContain('application/problem+json');
 			const payload = await res.json();
 			expect(payload.detail).toBe(DEMO_READ_ONLY_MESSAGE);
@@ -211,7 +211,7 @@ describe('demo read-only edge proxy', () => {
 				headers: { 'Content-Type': 'application/octet-stream' },
 				body: largePayload
 			});
-			expect([403, 413]).toContain(res.status);
+			expect([423, 413]).toContain(res.status);
 		}
 
 		expect(upstreamRequests.length).toBe(beforeCount);

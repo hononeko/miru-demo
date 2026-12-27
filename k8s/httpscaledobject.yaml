@@ -1,0 +1,23 @@
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: miru-demo
+  labels:
+    app.kubernetes.io/name: miru-demo
+    app.kubernetes.io/part-of: miru-demo
+spec:
+  hosts:
+    - demo.miru.hononeko.app
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: miru-demo
+    service: miru-demo
+    port: 8080
+  replicas:
+    min: 0
+    max: 3
+  scaledownPeriod: 600
+  scalingMetric:
+    concurrency:
+      targetValue: 40

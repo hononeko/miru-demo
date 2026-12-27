@@ -1,0 +1,284 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: miru-demo
+  labels:
+    app.kubernetes.io/name: miru-demo
+    app.kubernetes.io/part-of: miru-demo
+spec:
+  # Scaled 0 -> 3 by KEDA HTTPScaledObject; zero RWO PVC so every replica is self-contained.
+  replicas: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: miru-demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: miru-demo
+        app.kubernetes.io/part-of: miru-demo
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-demo-db
+          image: ghcr.io/hononeko/miru-demo-mocks:edge
+          imagePullPolicy: Always
+          command: ["bun", "/app/seed/init-runtime-db.mjs"]
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEMO_SEED_DB_PATH
+              value: "/app/seed-data/miru.db"
+            - name: DEMO_RUNTIME_DB_PATH
+              value: "/data/miru.db"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        # 1. Loopback-only 5-server mock media suite (unreachable outside this pod)
+        - name: mocks
+          image: ghcr.io/hononeko/miru-demo-mocks:edge
+          imagePullPolicy: Always
+          command: ["bun", "/app/mocks/start.mjs"]
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: MOCK_BIND_HOST
+              value: "127.0.0.1"
+            - name: MOCK_AUTO_SIMULATE
+              value: "true"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 19000
+            initialDelaySeconds: 3
+            periodSeconds: 15
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+
+        # 2. Unmodified Miru backend + thin demo banner static overlay; loopback-only (127.0.0.1:18080)
+        - name: miru
+          image: ghcr.io/hononeko/miru-demo:edge
+          imagePullPolicy: Always
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: MIRU_HOST
+              value: "127.0.0.1"
+            - name: MIRU_PORT
+              value: "18080"
+            - name: MIRU_TRUST_PROXY_HEADERS
+              value: "true"
+            - name: AUTH_MODE
+              value: "none"
+            - name: DB_ENGINE
+              value: "sqlite"
+            - name: SQLITE_PATH
+              value: "/data/miru.db"
+            - name: ENABLE_MUSIC
+              value: "true"
+            - name: ENABLE_LIVE_TV
+              value: "true"
+            - name: MEDIA_SERVERS_POLL_INTERVAL_SECONDS
+              value: "5"
+            - name: MIN_PLAY_DURATION_SECONDS
+              value: "2147483647"
+            - name: TELEMETRY_ENABLED
+              value: "false"
+            - name: UPDATE_CHECK_ENABLED
+              value: "false"
+            - name: BACKUP_AUTO_ENABLED
+              value: "false"
+            - name: ARTWORK_CACHE_DISK_MAX_MB
+              value: "0"
+            - name: MIRU_ENCRYPTION_KEY
+              value: "miru-demo-public-encryption-key-0123456789abcdef"
+            - name: MEDIA_SERVER_PLEX_TYPE
+              value: "plex"
+            - name: MEDIA_SERVER_PLEX_NAME
+              value: "Home Plex"
+            - name: MEDIA_SERVER_PLEX_SLUG
+              value: "home-plex"
+            - name: MEDIA_SERVER_PLEX_URL
+              value: "http://127.0.0.1:32400"
+            - name: MEDIA_SERVER_PLEX_TOKEN
+              value: "mock-plex-token"
+            - name: MEDIA_SERVER_JELLYFIN_TYPE
+              value: "jellyfin"
+            - name: MEDIA_SERVER_JELLYFIN_NAME
+              value: "Studio Jellyfin"
+            - name: MEDIA_SERVER_JELLYFIN_SLUG
+              value: "studio-jellyfin"
+            - name: MEDIA_SERVER_JELLYFIN_URL
+              value: "http://127.0.0.1:8096"
+            - name: MEDIA_SERVER_JELLYFIN_TOKEN
+              value: "mock-jellyfin-apikey"
+            - name: MEDIA_SERVER_SILO_TYPE
+              value: "silo"
+            - name: MEDIA_SERVER_SILO_NAME
+              value: "Cinema Silo"
+            - name: MEDIA_SERVER_SILO_SLUG
+              value: "cinema-silo"
+            - name: MEDIA_SERVER_SILO_URL
+              value: "http://127.0.0.1:8090"
+            - name: MEDIA_SERVER_SILO_TOKEN
+              value: "mock-silo-apikey"
+            - name: MEDIA_SERVER_NAVIDROME_TYPE
+              value: "navidrome"
+            - name: MEDIA_SERVER_NAVIDROME_NAME
+              value: "Hi-Res Navidrome"
+            - name: MEDIA_SERVER_NAVIDROME_SLUG
+              value: "hires-navidrome"
+            - name: MEDIA_SERVER_NAVIDROME_URL
+              value: "http://127.0.0.1:4533"
+            - name: MEDIA_SERVER_NAVIDROME_USERNAME
+              value: "elena"
+            - name: MEDIA_SERVER_NAVIDROME_PASSWORD
+              value: "mock-dev-password"
+            - name: MEDIA_SERVER_DISPATCHARR_TYPE
+              value: "dispatcharr"
+            - name: MEDIA_SERVER_DISPATCHARR_NAME
+              value: "Live TV Dispatcharr"
+            - name: MEDIA_SERVER_DISPATCHARR_SLUG
+              value: "livetv-dispatcharr"
+            - name: MEDIA_SERVER_DISPATCHARR_URL
+              value: "http://127.0.0.1:9191"
+            - name: MEDIA_SERVER_DISPATCHARR_TOKEN
+              value: "mock-dispatcharr-apikey"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 18080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 18080
+            initialDelaySeconds: 3
+            periodSeconds: 2
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 750m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+
+        # 3. Fail-closed read-only Demo Edge Proxy — the ONLY container port exposed on the pod
+        - name: proxy
+          image: ghcr.io/hononeko/miru-demo-mocks:edge
+          imagePullPolicy: Always
+          command: ["bun", "/app/proxy/server.mjs"]
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEMO_PROXY_BIND_HOST
+              value: "0.0.0.0"
+            - name: DEMO_PROXY_PORT
+              value: "8080"
+            - name: DEMO_UPSTREAM_URL
+              value: "http://127.0.0.1:18080"
+            - name: DEMO_TRUST_PROXY_HEADERS
+              value: "true"
+            - name: DEMO_RATE_LIMIT_MAX_REQUESTS
+              value: "240"
+            - name: DEMO_RATE_LIMIT_WINDOW_MS
+              value: "60000"
+            - name: DEMO_MAX_SSE_PER_IP
+              value: "4"
+            - name: DEMO_MAX_SSE_GLOBAL
+              value: "100"
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /proxy-healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 15
+            timeoutSeconds: 3
+          # Probe Miru's /readyz through the proxy so KEDA holds the waking request until Miru is ready.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 2
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

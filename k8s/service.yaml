@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: miru-demo
+  labels:
+    app.kubernetes.io/name: miru-demo
+    app.kubernetes.io/part-of: miru-demo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: miru-demo
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

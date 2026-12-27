@@ -1,0 +1,9 @@
+# Local demo runtime state & CI-generated seed artifact
+.pids/
+.logs/
+.data/
+seed-data/miru.db
+seed-data/miru.db-wal
+seed-data/miru.db-shm
+seed-data/miru.db-journal
+.DS_Store

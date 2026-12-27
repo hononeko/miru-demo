@@ -6,7 +6,8 @@
  * internal compose network):
  *  - Allows only safe HTTP methods (`GET`, `HEAD`, `OPTIONS`) upstream to Miru.
  *  - Rejects every mutating/upload request (`POST`, `PUT`, `PATCH`, `DELETE`, or custom methods)
- *    with RFC 7807 `403 Forbidden` before any request body touches Miru (with an 8 KiB engine cap).
+ *    with RFC 7807 `423 Locked` before any request body touches Miru (with an 8 KiB engine cap)
+ *    so read-only demo clicks do not trip upstream WAF/CrowdSec 403-probing bans.
  *  - Canonicalizes decoded path segments (collapsing `//`, `%XX`, `.`/`..`) to block backup archive
  *    downloads, OIDC/OAuth/Quick Connect flows, `/metrics`, and `/tautulli/*` even on safe methods.
  *  - Enforces bounded per-IP request rate limiting (`429 Too Many Requests` + `Retry-After`) and
@@ -499,8 +500,8 @@ export function classifyDemoRequest(method, rawPathname) {
 	if (!SAFE_METHODS.has(upperMethod)) {
 		return {
 			action: 'block',
-			status: 403,
-			title: 'Forbidden',
+			status: 423,
+			title: 'Locked',
 			detail: DEMO_READ_ONLY_MESSAGE,
 			segments
 		};

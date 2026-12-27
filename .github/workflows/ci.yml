@@ -189,7 +189,9 @@ jobs:
           sleep 3
           curl -fsS http://127.0.0.1:18081/api/v1/streams | grep -q '"streams"'
           status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/api/v1/admin/imports/tautulli -d 'evil')
-          test "$status" = "403"
+          test "$status" = "423"
+          blocked_get=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/metrics)
+          test "$blocked_get" = "403"
 
           mkdir -p seed-data
           cp "$WORK/seed/miru.db" seed-data/miru.db

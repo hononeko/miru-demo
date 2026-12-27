@@ -5,7 +5,7 @@
 # Keeps the exact unmodified production miru-all.jar, JRE, native image library, Distroless
 # nonroot base, and entrypoint — layering only the patched static index.html (+ .gz/.br) and
 # external demo-overlay.{js,css} onto /opt/miru/static (builds in ~2 seconds).
-ARG MIRU_IMAGE=ghcr.io/hononeko/miru:edge
+ARG MIRU_IMAGE=ghcr.io/hononeko/miru:latest
 
 # hadolint ignore=DL3006
 FROM ${MIRU_IMAGE} AS base

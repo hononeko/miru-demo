@@ -68,9 +68,11 @@ async function apiJson(pathname, { method = 'GET', body = undefined, headers = {
 		}
 	}
 	if (!res.ok) {
-		throw new Error(
+		const err = new Error(
 			`${method} ${pathname} failed (${res.status}): ${typeof data === 'string' ? data : JSON.stringify(data)}`
 		);
+		err.status = res.status;
+		throw err;
 	}
 	return data;
 }
@@ -1931,12 +1933,20 @@ async function main() {
 		}
 	}
 
-	// Mark guest_tv as trackingIgnored
+	// Mark guest_tv as trackingIgnored (supported on Miru >= 2.12.0; gracefully skip 404 on 2.11.x)
 	for (const guestId of mediaUserIdsByUsername.get('guest_tv') ?? []) {
-		await apiJson(`/api/v1/users/${encodeURIComponent(guestId)}/tracking`, {
-			method: 'PUT',
-			body: { trackingIgnored: true }
-		});
+		try {
+			await apiJson(`/api/v1/users/${encodeURIComponent(guestId)}/tracking`, {
+				method: 'PUT',
+				body: { trackingIgnored: true }
+			});
+		} catch (err) {
+			if (err?.status === 404) {
+				console.log('[seed] Skipping guest_tv tracking ignore (endpoint not available in this Miru version)');
+				break;
+			}
+			throw err;
+		}
 	}
 
 	// 3. Create Cross-Server Library Bundles

@@ -1114,9 +1114,9 @@ export function startPlexMock(overrides = {}) {
 if (import.meta.main) {
 	const autoSimulate = !process.argv.includes('--no-auto') && DEFAULTS.autoSimulate;
 	const instance = startPlexMock({ autoSimulate });
-	const { host, port, token, serverName } = instance.config;
+	const { host, port, serverName } = instance.config;
 	console.log(`[plex]        http://${host}:${port}  ("${serverName}", auto=${autoSimulate})`);
-	console.log(`              Token: "${token}"  |  Control API: http://${host}:${port}/__mock/status`);
+	console.log(`              Control API: http://${host}:${port}/__mock/status`);
 
 	const shutdown = () => {
 		instance.stop();

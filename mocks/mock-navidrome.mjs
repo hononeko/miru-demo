@@ -833,11 +833,8 @@ export function startNavidromeMock(overrides = {}) {
 if (import.meta.main) {
 	const autoSimulate = !process.argv.includes('--no-auto') && DEFAULTS.autoSimulate;
 	const instance = startNavidromeMock({ autoSimulate });
-	const { host, port, username, password, apiKey } = instance.config;
-	console.log(`[navidrome] Listening on http://${host}:${port}`);
-	console.log(
-		`[navidrome] Native login: username=${username} password=${password}  |  OpenSubsonic apiKey=${apiKey}`
-	);
+	const { host, port, username } = instance.config;
+	console.log(`[navidrome] Listening on http://${host}:${port} (mock user: ${username})`);
 	console.log(`[navidrome] Control API:  GET http://${host}:${port}/__mock/status`);
 
 	const shutdown = () => {

@@ -9,12 +9,20 @@
   "reviewersFromCodeOwners": true,
   "packageRules": [
     {
-      "description": "Pin and automerge official Miru base image updates once seeding and smoke tests pass",
+      "description": "Pin and automerge official Miru base image updates in Dockerfile.demo once seeding and smoke tests pass",
+      "matchManagers": ["dockerfile"],
       "matchPackageNames": ["ghcr.io/hononeko/miru"],
       "pinDigests": true,
       "automerge": true,
       "automergeType": "pr",
+      "platformAutomerge": true,
       "ignoreTests": false
+    },
+    {
+      "description": "Leave the optional local-dev docker-compose seed profile on floating edge",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["ghcr.io/hononeko/miru"],
+      "enabled": false
     }
   ]
 }

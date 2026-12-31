@@ -181,7 +181,7 @@ services:
   # --- Optional local seeding profile (populates miru_demo_seed when not using a CI-baked image) ---
   miru-seed-backend:
     profiles: ["seed"]
-    image: ${MIRU_IMAGE:-ghcr.io/hononeko/miru:edge@sha256:411b52e985ad3560ade30eb3b095b7018c44e0491d188389b21226fde3a4bc74}
+    image: ${MIRU_IMAGE:-ghcr.io/hononeko/miru:edge}
     depends_on:
       mocks:
         condition: service_healthy

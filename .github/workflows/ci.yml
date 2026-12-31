@@ -26,7 +26,7 @@ env:
 jobs:
   validate:
     name: Lint & Test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     outputs:
@@ -78,7 +78,7 @@ jobs:
   seed-and-smoke:
     name: Seed Golden DB & Smoke Test
     needs: validate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: read
@@ -314,7 +314,7 @@ jobs:
     name: Publish Multi-Arch Demo Images
     needs: [build-demo, build-mocks]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write
